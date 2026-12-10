@@ -988,9 +988,10 @@ async function route(req, res) {
   const remote = req.socket.remoteAddress || '';
   const isLoop = /^(127\.|::1$|::ffff:127\.)/.test(remote);
   if (!isLoop) {
-    try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [remote-req] ' + remote + ' ' + req.method + ' ' + req.url + '\n'); } catch (e) {}
+    try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [remote-req] ' + remote + ' ' + req.method + ' ' + String(req.url || '').replace(/token=[^&]*/i, 'token=REDACTED') + '\n'); } catch (e) {}
     const auth = req.headers.authorization || '';
-    if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
+    const remoteTok = new URL(req.url || '/', 'http://x').searchParams.get('token');
+    if (!store.bridgeToken || (auth !== 'Bearer ' + store.bridgeToken && remoteTok !== store.bridgeToken)) {
       sendJson(res, 401, { error: 'Remote access requires Authorization: Bearer <bridgeToken>.' });
       return;
     }
@@ -1163,7 +1164,8 @@ async function route(req, res) {
     }
     if (url.pathname === '/api/mcp' && req.method === 'POST') {
       const auth = req.headers.authorization || '';
-      if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
+      const qtok = url.searchParams.get('token');
+      if (!store.bridgeToken || (auth !== 'Bearer ' + store.bridgeToken && qtok !== store.bridgeToken)) {
         sendJson(res, 401, { error: 'MCP requires Authorization: Bearer <bridgeToken>.' });
         return;
       }

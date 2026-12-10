@@ -37,6 +37,41 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
   },
   {
+    name: 'edge_list_tabs',
+    description: 'List all open tabs in the automation Edge browser on the PC.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'edge_open_tab',
+    description: 'Open a URL in a new Edge tab (dedicated automation profile).',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+  },
+  {
+    name: 'edge_navigate',
+    description: 'Navigate the active Edge tab to a URL.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+  },
+  {
+    name: 'edge_switch_tab',
+    description: 'Bring an Edge tab to front whose title or URL contains the given text.',
+    inputSchema: { type: 'object', properties: { match: { type: 'string' } }, required: ['match'] },
+  },
+  {
+    name: 'edge_close_tab',
+    description: 'Close an Edge tab whose title or URL contains the given text.',
+    inputSchema: { type: 'object', properties: { match: { type: 'string' } }, required: ['match'] },
+  },
+  {
+    name: 'edge_read_page',
+    description: 'Read the title, URL and visible text of the active Edge tab.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'edge_screenshot',
+    description: 'Capture a JPEG screenshot of the active Edge tab. Returns an image.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'vivaldi_mail_send',
     description: 'Send an email via the configured SMTP account. Use only when the user explicitly asks to send.',
     inputSchema: {
@@ -70,6 +105,24 @@ async function callTool(name, args, ctx) {
       return ok(await queueCommand({ action: 'switch', match: String(args.match || '') }));
     case 'vivaldi_read_page':
       return ok(await queueCommand({ action: 'read_page' }));
+    case 'edge_list_tabs':
+      return ok(await ctx.edge.listTabs());
+    case 'edge_open_tab':
+      if (!args.url || !/^https?:\/\//i.test(args.url)) return ok('Only http/https URLs can be opened.');
+      return ok(await ctx.edge.openTab(args.url));
+    case 'edge_navigate':
+      if (!args.url || !/^https?:\/\//i.test(args.url)) return ok('Only http/https URLs can be used.');
+      return ok(await ctx.edge.navigate(args.url));
+    case 'edge_switch_tab':
+      return ok(await ctx.edge.activateTab(String(args.match || '')));
+    case 'edge_close_tab':
+      return ok(await ctx.edge.closeTab(String(args.match || '')));
+    case 'edge_read_page':
+      return ok(await ctx.edge.readPage());
+    case 'edge_screenshot': {
+      const data = await ctx.edge.screenshot();
+      return data ? { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] } : ok('Screenshot failed.');
+    }
     case 'vivaldi_mail_recent': {
       const n = Math.min(Number(args.n) || 8, 20);
       return ok(mailer.recentMails(n));

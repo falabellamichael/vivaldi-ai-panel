@@ -988,6 +988,7 @@ async function route(req, res) {
   const remote = req.socket.remoteAddress || '';
   const isLoop = /^(127\.|::1$|::ffff:127\.)/.test(remote);
   if (!isLoop) {
+    try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [remote-req] ' + remote + ' ' + req.method + ' ' + req.url + '\n'); } catch (e) {}
     const auth = req.headers.authorization || '';
     if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
       sendJson(res, 401, { error: 'Remote access requires Authorization: Bearer <bridgeToken>.' });
@@ -1172,7 +1173,7 @@ async function route(req, res) {
         try {
           const rpc = JSON.parse(body || '{}');
           const mcp = require('./mcp.cjs');
-          const ctx = { queueCommand: mcpQueueCommand, mailer: require('./mail.cjs'), sender: require('./mail-send.cjs'), store };
+          const ctx = { queueCommand: mcpQueueCommand, mailer: require('./mail.cjs'), sender: require('./mail-send.cjs'), edge: require('./edge.cjs'), store };
           const reply = await mcp.handleRpc(rpc, ctx);
           if (reply === null) { res.writeHead(202).end(); return; }
           sendJson(res, 200, reply);

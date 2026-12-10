@@ -1,6 +1,18 @@
 'use strict';
 const globalNavQueue = [];
 const navWaiters = [];
+const navResults = new Map();
+function mcpQueueCommand(cmd) {
+  return new Promise(resolve => {
+    const id = 'mcp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    navResults.set(id, resolve);
+    globalNavQueue.push({ ...cmd, id });
+    for (const waiter of navWaiters.splice(0)) waiter();
+    setTimeout(() => {
+      if (navResults.delete(id)) resolve({ ok: false, error: 'No response from Vivaldi — is the extension worker running?' });
+    }, 15000);
+  });
+}
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -11,7 +23,7 @@ const readline = require('node:readline');
 const { spawn, spawnSync } = require('node:child_process');
 
 const PORT = Number(process.env.VIVALDI_AI_BRIDGE_PORT || 47832);
-const HOST = '127.0.0.1';
+const HOST = '0.0.0.0';
 const STORE_DIR = process.env.VIVALDI_AI_BRIDGE_HOME || path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'vivaldi-ai-panel');
 const STORE_FILE = path.join(STORE_DIR, 'bridge-store.json');
 const WORKSPACE_DIR = path.join(STORE_DIR, 'workspace');
@@ -973,6 +985,15 @@ async function handleBrowserCommand(req, res) {
   sendJson(res, result.ok === false ? 502 : 200, result);
 }
 async function route(req, res) {
+  const remote = req.socket.remoteAddress || '';
+  const isLoop = /^(127\.|::1$|::ffff:127\.)/.test(remote);
+  if (!isLoop) {
+    const auth = req.headers.authorization || '';
+    if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
+      sendJson(res, 401, { error: 'Remote access requires Authorization: Bearer <bridgeToken>.' });
+      return;
+    }
+  }
   const url = new URL(req.url || '/', `http://${req.headers.host || `${HOST}:${PORT}`}`);
   const corsOk = applyCors(req, res);
   if (req.method === 'OPTIONS') {
@@ -1123,6 +1144,39 @@ async function route(req, res) {
           const result = await sender.sendMail(store.mailConfig, message);
           sendJson(res, 200, { ok: true, messageId: result.messageId });
         } catch (e) { sendJson(res, 500, { error: String(e && e.message ? e.message : e) }); }
+      });
+      return;
+    }
+    if (url.pathname === '/api/nav/result' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 2000000) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const report = JSON.parse(body || '{}');
+          const waiter = navResults.get(report.id);
+          if (waiter) { navResults.delete(report.id); waiter(report); }
+          sendJson(res, 200, { ok: true });
+        } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
+    if (url.pathname === '/api/mcp' && req.method === 'POST') {
+      const auth = req.headers.authorization || '';
+      if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
+        sendJson(res, 401, { error: 'MCP requires Authorization: Bearer <bridgeToken>.' });
+        return;
+      }
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 1024 * 1024) req.destroy(); });
+      req.on('end', async () => {
+        try {
+          const rpc = JSON.parse(body || '{}');
+          const mcp = require('./mcp.cjs');
+          const ctx = { queueCommand: mcpQueueCommand, mailer: require('./mail.cjs'), sender: require('./mail-send.cjs'), store };
+          const reply = await mcp.handleRpc(rpc, ctx);
+          if (reply === null) { res.writeHead(202).end(); return; }
+          sendJson(res, 200, reply);
+        } catch (e) { sendJson(res, 400, { error: String(e && e.message ? e.message : e) }); }
       });
       return;
     }

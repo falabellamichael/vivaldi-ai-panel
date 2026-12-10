@@ -701,6 +701,23 @@ async function sendPrompt() {
     void saveConversations();
   }
 }
+document.addEventListener('click', event => {
+  const anchor = event.target?.closest?.('a[href^="http"]');
+  if (!anchor) return;
+  event.preventDefault();
+  const url = anchor.href;
+  bgNav('open', { url }).then(ok => {
+    if (!ok && typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
+  });
+});
+function bgNav(nav, extra) {
+  return new Promise(resolve => {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) { resolve(false); return; }
+      chrome.runtime.sendMessage({ type: 'ai-panel-nav', nav, ...extra }, res => resolve(!!res?.ok));
+    } catch { resolve(false); }
+  });
+}
 async function executeBrowserActions(text) {
   if (typeof chrome === 'undefined' || !chrome.tabs) return { clean: text, notes: [] };
   const jobs = [];
@@ -713,11 +730,12 @@ async function executeBrowserActions(text) {
         try {
           const url = typeof act.url === 'string' && /^https?:\/\//i.test(act.url) ? act.url : null;
           if (act.action === 'open' && url) {
-            await chrome.tabs.create({ url });
+            if (!(await bgNav('open', { url }))) await chrome.tabs.create({ url });
             return `Opened ${new URL(url).hostname} in a new tab.`;
           }
           if (act.action === 'navigate' && url) {
             const tab = await focusedWindowActiveTab();
+            if (await bgNav('navigate', { url })) return `Navigated the current tab to ${new URL(url).hostname}.`;
             if (tab?.id) { await chrome.tabs.update(tab.id, { url }); return `Navigated the current tab to ${new URL(url).hostname}.`; }
             return null;
           }
@@ -726,6 +744,7 @@ async function executeBrowserActions(text) {
             const tabs = win?.id ? await chrome.tabs.query({ windowId: win.id }) : [];
             const needle = act.match.trim().toLowerCase();
             const hit = tabs.find(t => ((t.title || '') + ' ' + (t.url || '')).toLowerCase().includes(needle));
+            if (await bgNav('switch', { match: act.match })) return `Switched to a tab matching "${act.match}".`;
             if (hit?.id) { await chrome.tabs.update(hit.id, { active: true }); return `Switched to "${(hit.title || 'tab').slice(0, 60)}".`; }
             return `No open tab matched "${act.match}".`;
           }
@@ -1062,4 +1081,79 @@ async function init() {
   if (state.settings.cohereApiKey) void refreshModels('cohere', true);
 }
 
+// ---------- real-browser command channel ----------
+// The MCP server queues commands at the bridge; this loop long-polls for them
+// and executes with chrome.tabs / chrome.scripting inside the REAL Vivaldi —
+// so the model sees the user's actual tabs, not an automation window.
+async function browserCommandTarget(params) {
+  if (Number.isInteger(params.tabId)) return params.tabId;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) throw new Error('No active tab.');
+  return tab.id;
+}
+async function execBrowserCommand(cmd) {
+  const p = cmd.params || {};
+  switch (cmd.action) {
+    case 'tabs': {
+      const tabs = await chrome.tabs.query({});
+      return { tabs: tabs.map(t => ({ id: t.id, windowId: t.windowId, index: t.index, active: t.active, title: t.title, url: t.url })) };
+    }
+    case 'open': {
+      const t = await chrome.tabs.create({ url: p.url, active: p.active !== false });
+      return { id: t.id, title: t.title, url: t.url };
+    }
+    case 'navigate': {
+      const id = await browserCommandTarget(p);
+      const t = await chrome.tabs.update(id, { url: p.url });
+      return { id: t.id, title: t.title, url: t.url };
+    }
+    case 'switch': {
+      const tabs = await chrome.tabs.query({});
+      const needle = String(p.match || '').toLowerCase();
+      const t = tabs.find(x => (x.title || '').toLowerCase().includes(needle) || (x.url || '').toLowerCase().includes(needle));
+      if (!t) throw new Error(`No tab matching "${p.match}".`);
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      return { id: t.id, title: t.title, url: t.url };
+    }
+    case 'back': await chrome.tabs.goBack(await browserCommandTarget(p)); return { ok: true };
+    case 'forward': await chrome.tabs.goForward(await browserCommandTarget(p)); return { ok: true };
+    case 'close': { await chrome.tabs.remove(await browserCommandTarget(p)); return { ok: true }; }
+    case 'capture': {
+      const tabId = await browserCommandTarget(p);
+      const tab = await chrome.tabs.get(tabId);
+      if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      return { dataUrl };
+    }
+    case 'eval': {
+      const id = await browserCommandTarget(p);
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: id },
+        func: code => { try { return { ok: true, value: (0, eval)(code) }; } catch (e) { return { ok: false, error: String(e && e.message || e) }; } },
+        args: [String(p.expression || '')],
+      });
+      return r.result;
+    }
+    default: throw new Error(`Unknown browser action "${cmd.action}".`);
+  }
+}
+async function browserChannelLoop() {
+  for (;;) {
+    try {
+      const res = await bridgeApi('/api/browser/poll', { method: 'POST', body: '{}' });
+      if (!res.ok) { await new Promise(r => setTimeout(r, 4000)); continue; }
+      const cmd = await res.json();
+      if (!cmd || !cmd.id) continue;
+      let out;
+      try { out = { id: cmd.id, ok: true, data: await execBrowserCommand(cmd) }; }
+      catch (e) { out = { id: cmd.id, ok: false, error: String(e && e.message || e) }; }
+      try { await bridgeApi('/api/browser/result', { method: 'POST', body: JSON.stringify(out) }); } catch {}
+    } catch {
+      await new Promise(r => setTimeout(r, 5000));
+    }
+  }
+}
+
 void init();
+void browserChannelLoop();

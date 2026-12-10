@@ -730,7 +730,8 @@ async function sendPrompt() {
     assistant.content = accumulated || assistant.content || '*(No visible response returned.)*';
     const mailDrafts = extractMailActions(assistant.content);
     assistant.content = mailDrafts.clean;
-    const acted = await executeBrowserActions(assistant.content);
+    const mailish = /(e-?mails?|inbox|mails?|newsletter|unread)/i.test(prompt);
+    const acted = await executeBrowserActions(assistant.content, mailish);
     assistant.content = acted.clean || assistant.content;
     if (acted.notes.length) assistant.content += '\n\n*' + acted.notes.join(' ') + '*';
     for (const draft of mailDrafts.drafts) renderMailDraftCard(draft);
@@ -787,13 +788,14 @@ function bgNav(nav, extra) {
     } catch { resolve(false); }
   });
 }
-async function executeBrowserActions(text) {
+async function executeBrowserActions(text, suppress) {
   if (typeof chrome === 'undefined' || !chrome.tabs) return { clean: text, notes: [] };
   const jobs = [];
   const clean = text.replace(/\`\`\`browser_action\s*([\s\S]*?)\`\`\`/g, (whole, body) => {
     let parsed;
     try { parsed = JSON.parse(body.trim()); } catch { return whole; }
     const actions = Array.isArray(parsed?.actions) ? parsed.actions.slice(0, 5) : [];
+    if (suppress) return '';
     for (const act of actions) {
       jobs.push((async () => {
         try {

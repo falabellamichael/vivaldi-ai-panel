@@ -1011,6 +1011,22 @@ async function route(req, res) {
       });
       return;
     }
+    if (url.pathname === '/api/mail/recent' && req.method === 'GET') {
+      try {
+        const mailer = require('./mail.cjs');
+        const n = Math.min(parseInt(url.searchParams.get('n') || '8', 10) || 8, 30);
+        sendJson(res, 200, { ok: true, mails: mailer.recentMails(n) });
+      } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      return;
+    }
+    if (url.pathname === '/api/mail/search' && req.method === 'GET') {
+      try {
+        const mailer = require('./mail.cjs');
+        const q = url.searchParams.get('q') || '';
+        sendJson(res, 200, { ok: true, mails: mailer.searchMails(q, 10) });
+      } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      return;
+    }
     if (url.pathname === '/api/pair' && req.method === 'POST') {
       if (req.headers['x-vivaldi-ai-panel'] !== 'pair') {
         sendJson(res, 403, { error: 'Invalid pairing request.' });

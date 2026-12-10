@@ -1690,3 +1690,82 @@ body[data-theme="contrast"] .draft-send-btn { color: #000; }
 .composer-wrap .composer-topline,
 .composer-wrap .composer { position: relative; z-index: 1; }
 body[data-reduce-motion="true"] .snow-canvas { display: none; }
+
+/* --- minimal white: flat, still, razor contrast --- */
+body[data-theme="minimal"] {
+  color-scheme: light;
+  --bg: #fbfbfb;
+  --bg-deep: #f3f3f3;
+  --panel: rgba(255, 255, 255, 0.96);
+  --panel-strong: #ffffff;
+  --panel-soft: rgba(0, 0, 0, 0.05);
+  --line: rgba(0, 0, 0, 0.16);
+  --line-bright: #0a0a0a;
+  --text: #0a0a0a;
+  --muted: #4d4d4d;
+  --faint: #6e6e6e;
+  --accent: #0a0a0a;
+  --accent-2: #3d3d3d;
+  --accent-3: #0a0a0a;
+  --danger: #0a0a0a;
+  --warning: #3d3d3d;
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+  --inner-glow: none;
+  --blur: none;
+  --radius-xl: 4px;
+  --radius-lg: 3px;
+  --radius-md: 2px;
+  --inset: #ffffff;
+  --inset-strong: #f4f4f4;
+  --field-line: rgba(0, 0, 0, 0.24);
+  background: #fbfbfb;
+}
+/* kill every ambient layer — minimal means still */
+body[data-theme="minimal"] .bg-mesh,
+body[data-theme="minimal"] .bg-grid,
+body[data-theme="minimal"] .bg-beams,
+body[data-theme="minimal"] .aurora,
+body[data-theme="minimal"] .grain,
+body[data-theme="minimal"] .vignette { display: none !important; }
+/* monochrome chrome */
+body[data-theme="minimal"] .provider-gem,
+body[data-theme="minimal"] .provider-dot,
+body[data-theme="minimal"] .brand-orb,
+body[data-theme="minimal"] .empty-orb {
+  background: #0a0a0a !important;
+  box-shadow: none !important;
+}
+body[data-theme="minimal"] .provider-card[data-provider] { --provider-color: #0a0a0a; }
+body[data-theme="minimal"] .provider-gem.reach,
+body[data-theme="minimal"] .provider-gem.codex,
+body[data-theme="minimal"] .provider-gem.devin,
+body[data-theme="minimal"] .provider-gem.cohere { --gem: #0a0a0a; }
+body[data-theme="minimal"] .mini-button.accent,
+body[data-theme="minimal"] .ghost-button {
+  background: #0a0a0a;
+  color: #ffffff;
+  border-color: #0a0a0a;
+}
+/* user bubble: solid black block, white text — the one loud element */
+body[data-theme="minimal"] .message-row.user .message-bubble {
+  background: #0a0a0a;
+  color: #ffffff;
+  border-color: #0a0a0a;
+}
+body[data-theme="minimal"] .message-row.user .message-meta { color: rgba(255, 255, 255, 0.66); }
+/* assistant bubble: paper white, hairline border */
+body[data-theme="minimal"] .message-row.assistant .message-bubble {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+/* send button: black tile, white glyph */
+body[data-theme="minimal"] .send-button { background: #0a0a0a; box-shadow: none; }
+body[data-theme="minimal"] .send-glyph { color: #ffffff; }
+body[data-theme="minimal"] .send-ring { display: none; }
+/* focus, selection, scrollbar accents */
+body[data-theme="minimal"] ::selection { background: #0a0a0a; color: #ffffff; }
+body[data-theme="minimal"] .repo-link { border-radius: 3px; }
+body[data-theme="minimal"] .connection-label { color: #4d4d4d; }
+body[data-theme="minimal"] .provider-status.connected { color: #0a0a0a; }
+body[data-theme="minimal"] .provider-status.connected::before { background: #0a0a0a; box-shadow: none; }
+body[data-theme="minimal"] .draft-send-btn { background: #0a0a0a; color: #ffffff; }

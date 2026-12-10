@@ -1599,3 +1599,41 @@ body[data-theme="contrast"] {
     repeating-conic-gradient(rgba(255, 255, 255, 0.028) 0% 25%, transparent 0% 50%) 15px 15px / 60px 60px,
     #000;
 }
+
+/* --- about / repo link --- */
+.about-section { margin-top: 4px; }
+.provider-gem.about {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+.repo-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--inset);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-decoration: none;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.repo-link:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.repo-link:hover .repo-arrow { transform: translate(2px, -2px); }
+.repo-arrow {
+  color: var(--accent);
+  font-weight: 900;
+  transition: transform 140ms ease;
+}
+.about-note {
+  margin: 8px 2px 0;
+  color: var(--faint);
+  font-size: 0.66rem;
+  line-height: 1.5;
+}
+body[data-theme="contrast"] .repo-link { border-radius: 4px; }

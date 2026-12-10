@@ -38,6 +38,7 @@ const DEVIN_TOKEN = 'https://api.devin.ai/auth/cli/token';
 const DEVIN_API_BASE = 'https://api.devin.ai/v3';
 const REACH_ORIGIN = 'https://192-102-139-28.sslip.io';
 const MCP_OWNER_EMAIL = 'falabellamichael@gmail.com';
+const MCP_OWNER_KEY_SHA256 = 'cd518ed7497ef305504c2e1267c71209397e9608f4365c4162f151e3b49986fe';
 const reachIdentityCache = new Map();
 const CODEX_CALLBACK_PORT = 1455;
 const flows = { codex: null, devin: null };
@@ -742,6 +743,20 @@ async function validateReachIdentity(token) {
   const cached = reachIdentityCache.get(token);
   if (cached && cached.until > Date.now()) return cached.ok;
   let ok = false;
+  if (token.startsWith('rch_key_')) {
+    try {
+      const hash = require('crypto').createHash('sha256').update(token).digest('hex');
+      if (hash === MCP_OWNER_KEY_SHA256) {
+        const res = await fetch(REACH_ORIGIN + '/v1/models', {
+          headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+          redirect: 'manual', signal: AbortSignal.timeout(12000),
+        });
+        ok = res.status === 200;
+      }
+    } catch (e) {}
+    reachIdentityCache.set(token, { ok, until: Date.now() + 10 * 60 * 1000 });
+    return ok;
+  }
   try {
     const res = await fetch(REACH_ORIGIN + '/v1/account', {
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },

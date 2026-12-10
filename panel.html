@@ -86,6 +86,7 @@
     </main>
 
     <footer class="composer-wrap glass-card">
+      <canvas id="snowCanvas" class="snow-canvas hidden" aria-hidden="true"></canvas>
       <div class="composer-topline">
         <span id="connectionLabel" class="connection-label">Checking connections…</span>
         <button id="attachPageInlineButton" class="text-button" type="button">Attach page</button>
@@ -197,6 +198,10 @@
             <option value="paper">Paper</option>
             <option value="contrast">Checkerboard B/W</option>
           </select>
+          <label class="toggle-row">
+            <input id="snowfallToggle" type="checkbox">
+            <span>Composer snowfall</span>
+          </label>
           <label class="toggle-row">
             <input id="reduceMotionToggle" type="checkbox">
             <span>Reduce ambient motion</span>

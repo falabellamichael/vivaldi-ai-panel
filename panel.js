@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS = {
   cohereApiKey: '',
   theme: 'aurora',
   reduceMotion: false,
+  snowfall: false,
   models: {
     reach: '',
     codex: 'gpt-6.1-sol',
@@ -1127,6 +1128,11 @@ function bindEvents() {
     applyAppearance();
     void saveSettings();
   });
+  document.querySelector('#snowfallToggle')?.addEventListener('change', event => {
+    state.settings.snowfall = event.target.checked;
+    applyAppearance();
+    void saveSettings();
+  });
   bindEmptyButtons();
 }
 function applyAppearance() {
@@ -1134,6 +1140,9 @@ function applyAppearance() {
   document.body.dataset.reduceMotion = state.settings.reduceMotion ? 'true' : 'false';
   els.themeSelect.value = state.settings.theme || 'aurora';
   els.reduceMotionToggle.checked = !!state.settings.reduceMotion;
+  const snowToggle = document.querySelector('#snowfallToggle');
+  if (snowToggle) snowToggle.checked = !!state.settings.snowfall;
+  updateSnowfallVisibility();
 }
 async function init() {
   const stored = await storageGet([STORAGE.settings, STORAGE.conversations, STORAGE.reachSession]);
@@ -1373,3 +1382,67 @@ function renderMailDraftCard(draft) {
     } catch (e) { toast('Bridge unreachable.', 'error'); }
   });
 })();
+
+// ---- composer snowfall engine ----
+const snowState = { flakes: [], raf: 0, running: false };
+function updateSnowfallVisibility() {
+  const canvas = document.querySelector('#snowCanvas');
+  if (!canvas) return;
+  const on = !!state.settings.snowfall && state.settings.reduceMotion !== true;
+  canvas.classList.toggle('hidden', !on);
+  if (on) startSnowfall(); else stopSnowfall();
+}
+function startSnowfall() {
+  if (snowState.running) return;
+  snowState.running = true;
+  const canvas = document.querySelector('#snowCanvas');
+  if (!canvas) return;
+  const ctx2d = canvas.getContext('2d');
+  function resize() {
+    const r = canvas.parentElement.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(r.width * devicePixelRatio));
+    canvas.height = Math.max(1, Math.floor(r.height * devicePixelRatio));
+  }
+  resize();
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas.parentElement);
+  snowState.ro = ro;
+  const spawn = initial => ({
+    x: Math.random() * canvas.width,
+    y: initial ? Math.random() * canvas.height : -6 * devicePixelRatio,
+    r: (0.9 + Math.random() * 1.9) * devicePixelRatio,
+    vy: (0.35 + Math.random() * 0.75) * devicePixelRatio,
+    phase: Math.random() * Math.PI * 2,
+    sway: (0.4 + Math.random() * 0.8) * devicePixelRatio,
+    a: 0.35 + Math.random() * 0.5,
+  });
+  snowState.flakes = Array.from({ length: 42 }, () => spawn(true));
+  let t = 0;
+  function frame() {
+    if (!snowState.running) return;
+    t += 0.016;
+    ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+    const accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#ffffff';
+    for (const f of snowState.flakes) {
+      f.y += f.vy;
+      f.x += Math.sin(t * 1.4 + f.phase) * f.sway * 0.35;
+      if (f.y > canvas.height + 8 * devicePixelRatio) Object.assign(f, spawn(false));
+      if (f.x < -8) f.x = canvas.width + 6;
+      if (f.x > canvas.width + 8) f.x = -6;
+      ctx2d.globalAlpha = f.a;
+      ctx2d.fillStyle = accent;
+      ctx2d.beginPath();
+      ctx2d.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+    ctx2d.globalAlpha = 1;
+    snowState.raf = requestAnimationFrame(frame);
+  }
+  snowState.raf = requestAnimationFrame(frame);
+}
+function stopSnowfall() {
+  snowState.running = false;
+  if (snowState.raf) cancelAnimationFrame(snowState.raf);
+  snowState.raf = 0;
+  if (snowState.ro) { snowState.ro.disconnect(); snowState.ro = null; }
+}

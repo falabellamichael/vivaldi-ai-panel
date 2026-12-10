@@ -734,10 +734,10 @@ document.addEventListener('click', event => {
 async function bridgeOpenTab(url) {
   try {
     const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
-    const res = await fetch(base + '/api/open', {
+    const res = await fetch(base + '/api/nav/enqueue', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, action: 'open' }),
     });
     return res.ok;
   } catch { return false; }

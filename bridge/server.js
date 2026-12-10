@@ -1,4 +1,6 @@
 'use strict';
+const globalNavQueue = [];
+const navWaiters = [];
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -1025,6 +1027,43 @@ async function route(req, res) {
         const q = url.searchParams.get('q') || '';
         sendJson(res, 200, { ok: true, mails: mailer.searchMails(q, 10) });
       } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      return;
+    }
+    if (url.pathname === '/api/nav/enqueue' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const cmd = JSON.parse(body || '{}');
+          if (cmd.url && !String(cmd.url).startsWith('http')) { sendJson(res, 400, { error: 'Only http/https.' }); return; }
+          globalNavQueue.push({ ...cmd, id: Date.now() });
+          if (globalNavQueue.length > 20) globalNavQueue.splice(0, globalNavQueue.length - 20);
+          for (const waiter of navWaiters.splice(0)) waiter();
+          sendJson(res, 200, { ok: true, queued: globalNavQueue.length });
+        } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
+    if (url.pathname === '/api/nav/poll' && req.method === 'GET') {
+      if (globalNavQueue.length) {
+        const cmds = globalNavQueue.splice(0);
+        sendJson(res, 200, { ok: true, commands: cmds });
+        return;
+      }
+      const done = () => {
+        if (res.writableEnded) return;
+        const cmds = globalNavQueue.splice(0);
+        sendJson(res, 200, { ok: true, commands: cmds });
+      };
+      navWaiters.push(done);
+      req.on('close', () => {
+        const i = navWaiters.indexOf(done);
+        if (i >= 0) navWaiters.splice(i, 1);
+      });
+      setTimeout(() => {
+        const i = navWaiters.indexOf(done);
+        if (i >= 0) { navWaiters.splice(i, 1); if (!res.writableEnded) sendJson(res, 200, { ok: true, commands: [] }); }
+      }, 25000);
       return;
     }
     if (url.pathname === '/api/pair' && req.method === 'POST') {

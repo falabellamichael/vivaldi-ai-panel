@@ -1282,6 +1282,25 @@ async function route(req, res) {
       await proxyReachChat(req, res);
       return;
     }
+    if (url.pathname === '/api/reach/rawproxy' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 100000) req.destroy(); });
+      req.on('end', async () => {
+        try {
+          const spec = JSON.parse(body || '{}');
+          if (!lastReachToken) { sendJson(res, 400, { error: 'No REACH token in memory.' }); return; }
+          const upstream = await fetch(REACH_ORIGIN + String(spec.path || ''), {
+            method: spec.method || 'GET',
+            headers: { Authorization: 'Bearer ' + lastReachToken, Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: spec.payload ? JSON.stringify(spec.payload) : undefined,
+            redirect: 'manual', signal: AbortSignal.timeout(15000),
+          });
+          const text = await upstream.text();
+          sendJson(res, 200, { status: upstream.status, body: text.slice(0, 4000) });
+        } catch (e) { sendJson(res, 500, { error: String(e && e.message ? e.message : e) }); }
+      });
+      return;
+    }
     if (url.pathname === '/api/reach/probe' && req.method === 'POST') {
       const body = await readBody(req).catch(() => ({}));
       const report = await runReachProbe(typeof body.model === 'string' && body.model ? body.model : 'deepseek-v4.1-flash');

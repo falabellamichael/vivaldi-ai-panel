@@ -987,6 +987,30 @@ async function route(req, res) {
       sendJson(res, 200, { ok: true, service: 'vivaldi-ai-panel-bridge', version: '0.1.0' });
       return;
     }
+    if (url.pathname === '/api/open' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const target = String(JSON.parse(body || '{}')?.url || '');
+          if (!/^https?:\/\//i.test(target)) { sendJson(res, 400, { error: 'Only http/https URLs.' }); return; }
+          const candidates = [
+            process.env.VIVALDI_PATH,
+            'C:\Program Files\Vivaldi\vivaldi.exe',
+            'C:\Program Files (x86)\Vivaldi\vivaldi.exe',
+            require('path').join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'Application', 'vivaldi.exe'),
+            require('path').join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'vivaldi.exe'),
+          ].filter(Boolean);
+          const { execFile } = require('child_process');
+          const fsx = require('fs');
+          const bin = candidates.find(p => { try { return fsx.existsSync(p); } catch { return false; } });
+          if (!bin) { sendJson(res, 500, { error: 'Vivaldi binary not found.' }); return; }
+          execFile(bin, [target], { windowsHide: true }, () => {});
+          sendJson(res, 200, { ok: true });
+        } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
     if (url.pathname === '/api/pair' && req.method === 'POST') {
       if (req.headers['x-vivaldi-ai-panel'] !== 'pair') {
         sendJson(res, 403, { error: 'Invalid pairing request.' });

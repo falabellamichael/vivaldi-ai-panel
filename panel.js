@@ -706,10 +706,26 @@ document.addEventListener('click', event => {
   if (!anchor) return;
   event.preventDefault();
   const url = anchor.href;
-  bgNav('open', { url }).then(ok => {
-    if (!ok && typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
-  });
+  void openTabAnywhere(url);
 });
+async function bridgeOpenTab(url) {
+  try {
+    const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
+    const res = await fetch(base + '/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    return res.ok;
+  } catch { return false; }
+}
+async function openTabAnywhere(url) {
+  if (await bgNav('open', { url })) return true;
+  try {
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) { await chrome.tabs.create({ url }); return true; }
+  } catch { /* fall through */ }
+  return bridgeOpenTab(url);
+}
 function bgNav(nav, extra) {
   return new Promise(resolve => {
     try {
@@ -730,7 +746,7 @@ async function executeBrowserActions(text) {
         try {
           const url = typeof act.url === 'string' && /^https?:\/\//i.test(act.url) ? act.url : null;
           if (act.action === 'open' && url) {
-            if (!(await bgNav('open', { url }))) await chrome.tabs.create({ url });
+            await openTabAnywhere(url);
             return `Opened ${new URL(url).hostname} in a new tab.`;
           }
           if (act.action === 'navigate' && url) {

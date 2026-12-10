@@ -1,0 +1,15 @@
+{
+  "name": "vivaldi-ai-panel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vivaldi side-panel AI chat for REACH, Codex, Devin, and Cohere.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "bridge": "node bridge/server.js",
+    "icons": "node assets/generate-icons.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

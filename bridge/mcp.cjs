@@ -72,6 +72,41 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'mobile_list_tabs',
+    description: 'List all open tabs in the connected phone (Vivaldi/Edge/Chrome) (via adb debugging).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'mobile_open_tab',
+    description: 'Open a URL in a new tab in the phone\'s Edge browser.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+  },
+  {
+    name: 'mobile_navigate',
+    description: 'Navigate the phone browser\'s active tab to a URL.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+  },
+  {
+    name: 'mobile_switch_tab',
+    description: 'Bring a phone browser tab to front whose title or URL contains the given text.',
+    inputSchema: { type: 'object', properties: { match: { type: 'string' } }, required: ['match'] },
+  },
+  {
+    name: 'mobile_close_tab',
+    description: 'Close a phone browser tab whose title or URL contains the given text.',
+    inputSchema: { type: 'object', properties: { match: { type: 'string' } }, required: ['match'] },
+  },
+  {
+    name: 'mobile_read_page',
+    description: 'Read the title, URL and visible text of the phone browser\'s active tab.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'mobile_screenshot',
+    description: 'Capture a JPEG screenshot of the phone browser\'s active tab. Returns an image.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'vivaldi_mail_send',
     description: 'Send an email via the configured SMTP account. Use only when the user explicitly asks to send.',
     inputSchema: {
@@ -121,6 +156,24 @@ async function callTool(name, args, ctx) {
       return ok(await ctx.edge.readPage());
     case 'edge_screenshot': {
       const data = await ctx.edge.screenshot();
+      return data ? { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] } : ok('Screenshot failed.');
+    }
+    case 'mobile_list_tabs':
+      return ok(await ctx.edge.mobile.listTabs());
+    case 'mobile_open_tab':
+      if (!args.url || !/^https?:\/\//i.test(args.url)) return ok('Only http/https URLs can be opened.');
+      return ok(await ctx.edge.mobile.openTab(args.url));
+    case 'mobile_navigate':
+      if (!args.url || !/^https?:\/\//i.test(args.url)) return ok('Only http/https URLs can be used.');
+      return ok(await ctx.edge.mobile.navigate(args.url));
+    case 'mobile_switch_tab':
+      return ok(await ctx.edge.mobile.activateTab(String(args.match || '')));
+    case 'mobile_close_tab':
+      return ok(await ctx.edge.mobile.closeTab(String(args.match || '')));
+    case 'mobile_read_page':
+      return ok(await ctx.edge.mobile.readPage());
+    case 'mobile_screenshot': {
+      const data = await ctx.edge.mobile.screenshot();
       return data ? { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] } : ok('Screenshot failed.');
     }
     case 'vivaldi_mail_recent': {

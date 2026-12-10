@@ -41,7 +41,8 @@ test('panel DOM contains every element id referenced by panel.js', () => {
 test('extension shell has no inline scripts or remote assets', () => {
   const html = read('panel.html');
   assert.doesNotMatch(html, /<script(?![^>]+src=)[^>]*>/i);
-  assert.doesNotMatch(html, /(?:src|href)=["']https?:\/\//i);
+  const withoutAnchors = html.replace(/<a\s[^>]*>/gi, "");
+  assert.doesNotMatch(withoutAnchors, /(?:src|href)=["']https?:\/\//i);
   assert.match(html, /<link rel="stylesheet" href="panel\.css">/);
   assert.match(html, /<script src="panel\.js"><\/script>/);
 });

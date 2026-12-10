@@ -923,6 +923,53 @@ function providerStatus(provider) {
   const token = !!store[provider]?.accessToken;
   return { cli: !!exe, executable: exe, token, authStatus: flows[provider]?.status || (token ? 'connected' : 'idle'), authError: flows[provider]?.error || null };
 }
+// ---------- real-browser command channel ----------
+// The panel extension long-polls /api/browser/poll; the MCP server (or any local
+// client) queues work via /api/browser/cmd and awaits /api/browser/result. The
+// extension executes with chrome.tabs/chrome.scripting inside the REAL browser —
+// no --remote-debugging-port needed (ignored on default profiles since M136).
+const browserQueue = [];          // pending commands for the extension
+const browserWaiters = new Map(); // id -> {resolve, timer} callers awaiting results
+const browserPollers = new Set(); // res objects held open by long-polling extensions
+let browserCmdId = 0;
+function browserPush(poller) {
+  const cmd = browserQueue.shift();
+  if (!cmd) return false;
+  clearTimeout(poller.timer);
+  if (!poller.res.headersSent) { sendJson(poller.res, 200, cmd); }
+  return true;
+}
+function enqueueBrowserCommand(action, params) {
+  const id = `b${++browserCmdId}`;
+  const cmd = { id, action, params };
+  browserQueue.push(cmd);
+  for (const poller of browserPollers) { if (browserPush(poller)) browserPollers.delete(poller); }
+  return id;
+}
+async function handleBrowserPoll(req, res) {
+  await readBody(req);
+  if (browserQueue.length) { sendJson(res, 200, browserQueue.shift()); return; }
+  const poller = { res, timer: setTimeout(() => { browserPollers.delete(poller); if (!res.headersSent) sendJson(res, 200, { command: null }); }, 25000) };
+  browserPollers.add(poller);
+  res.on('close', () => { clearTimeout(poller.timer); browserPollers.delete(poller); });
+}
+async function handleBrowserResult(req, res) {
+  const body = await readBody(req);
+  const w = browserWaiters.get(body.id);
+  if (w) { browserWaiters.delete(body.id); clearTimeout(w.timer); w.resolve(body); }
+  sendJson(res, 200, { ok: true });
+}
+async function handleBrowserCommand(req, res) {
+  const body = await readBody(req);
+  if (!body.action) throw new Error('Missing browser action.');
+  const id = enqueueBrowserCommand(body.action, body.params || {});
+  const result = await new Promise(resolve => {
+    const timer = setTimeout(() => { browserWaiters.delete(id); resolve({ timeout: true }); }, Number(body.timeoutMs) || 20000);
+    browserWaiters.set(id, { resolve, timer });
+  });
+  if (result.timeout) { sendJson(res, 504, { error: 'panel_offline', message: 'The AI Panel extension did not answer — is the panel open in Vivaldi?' }); return; }
+  sendJson(res, result.ok === false ? 502 : 200, result);
+}
 async function route(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || `${HOST}:${PORT}`}`);
   const corsOk = applyCors(req, res);
@@ -963,6 +1010,22 @@ async function route(req, res) {
     }
     if (url.pathname === '/api/provider-status' && req.method === 'GET') {
       sendJson(res, 200, { online: true, providers: { codex: providerStatus('codex'), devin: providerStatus('devin') } });
+      return;
+    }
+    if (url.pathname === '/api/browser/poll' && req.method === 'POST') {
+      await handleBrowserPoll(req, res);
+      return;
+    }
+    if (url.pathname === '/api/browser/result' && req.method === 'POST') {
+      await handleBrowserResult(req, res);
+      return;
+    }
+    if (url.pathname === '/api/browser/cmd' && req.method === 'POST') {
+      await handleBrowserCommand(req, res);
+      return;
+    }
+    if (url.pathname === '/api/browser/status' && req.method === 'GET') {
+      sendJson(res, 200, { pollers: browserPollers.size, queued: browserQueue.length, pending: browserWaiters.size });
       return;
     }
     if (url.pathname.startsWith('/api/reach/auth/') && req.method === 'POST') {

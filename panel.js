@@ -467,11 +467,13 @@ async function refreshMailSnapshot(prompt) {
   if (!/(e-?mails?|inbox|mails?|newsletter|unread)/i.test(prompt || '')) return;
   try {
     const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
+    toast('Checking your inbox…', 'info');
     const res = await fetch(base + '/api/mail/recent?n=8');
-    if (!res.ok) return;
+    if (!res.ok) { toast('Mail fetch rejected by bridge: HTTP ' + res.status, 'error'); return; }
     const data = await res.json();
     const mails = Array.isArray(data?.mails) ? data.mails : [];
-    if (!mails.length) return;
+    if (!mails.length) { toast('Bridge answered but found no .eml files.', 'error'); return; }
+    toast('Inbox attached: ' + mails.length + ' emails sent as context.', 'success');
     const rows = mails.map((m, i) => `--- Email ${i + 1} ---
 Date: ${m.date}
 From: ${m.from}
@@ -483,7 +485,7 @@ ${(m.body || '').slice(0, 700)}`).join('\n');
 [Vivaldi Mail — the user's real inbox, most recent first]
 ${rows}
 [End inbox]`;
-  } catch { state.mailSnapshot = ''; }
+  } catch (e) { state.mailSnapshot = ''; toast('Mail fetch failed: ' + (e && e.message ? e.message : String(e)), 'error'); }
 }
 function contextBlock() {
   if (!state.pageContext) return '';

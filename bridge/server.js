@@ -739,6 +739,13 @@ async function modelCatalog(provider) {
 // probe can reproduce upstream failures without asking the user for credentials.
 // Never written to disk and never logged.
 let lastReachToken = '';
+function gateLists() {
+  if (!Array.isArray(store.mcpAllowedEmails)) store.mcpAllowedEmails = ['falabellamichael@gmail.com'];
+  if (!Array.isArray(store.mcpAllowedKeyHashes)) {
+    store.mcpAllowedKeyHashes = ['cd518ed7497ef305504c2e1267c71209397e9608f4365c4162f151e3b49986fe'];
+  }
+  return { emails: store.mcpAllowedEmails, keyHashes: store.mcpAllowedKeyHashes };
+}
 async function validateReachIdentity(token) {
   const cached = reachIdentityCache.get(token);
   if (cached && cached.until > Date.now()) return cached.ok;
@@ -746,7 +753,7 @@ async function validateReachIdentity(token) {
   if (token.startsWith('rch_key_')) {
     try {
       const hash = require('crypto').createHash('sha256').update(token).digest('hex');
-      if (hash === MCP_OWNER_KEY_SHA256) {
+      if (gateLists().keyHashes.includes(hash)) {
         const res = await fetch(REACH_ORIGIN + '/v1/models', {
           headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
           redirect: 'manual', signal: AbortSignal.timeout(12000),
@@ -766,7 +773,7 @@ async function validateReachIdentity(token) {
     if (parsed) {
       try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [reach-gate] keys=' + Object.keys(parsed).join(',') + '\n'); } catch (e) {}
       const email = String((parsed.email || (parsed.user && parsed.user.email) || (parsed.account && parsed.account.email) || '')).toLowerCase();
-      ok = res.status === 200 && email === MCP_OWNER_EMAIL;
+      ok = res.status === 200 && gateLists().emails.includes(email);
     }
   } catch (e) {}
   reachIdentityCache.set(token, { ok, until: Date.now() + 10 * 60 * 1000 });
@@ -1201,6 +1208,50 @@ async function route(req, res) {
           if (waiter) { navResults.delete(report.id); waiter(report); }
           sendJson(res, 200, { ok: true });
         } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
+    if (url.pathname === '/api/mcp/gate' && (req.method === 'GET' || req.method === 'POST')) {
+      const auth = req.headers.authorization || '';
+      if (!store.bridgeToken || auth !== 'Bearer ' + store.bridgeToken) {
+        sendJson(res, 401, { error: 'Gate management requires the device bridge token.' });
+        return;
+      }
+      if (req.method === 'GET') {
+        const lists = gateLists();
+        sendJson(res, 200, { allowedEmails: lists.emails, allowedKeyHashes: lists.keyHashes });
+        return;
+      }
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 100000) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const spec = JSON.parse(body || '{}');
+          const lists = gateLists();
+          if (spec.addEmail) {
+            const e = String(spec.addEmail).toLowerCase().trim();
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { sendJson(res, 400, { error: 'Not a valid email.' }); return; }
+            if (!lists.emails.includes(e)) lists.emails.push(e);
+          }
+          if (spec.removeEmail) {
+            const e = String(spec.removeEmail).toLowerCase().trim();
+            if (e === 'falabellamichael@gmail.com') { sendJson(res, 400, { error: 'The owner email cannot be removed.' }); return; }
+            store.mcpAllowedEmails = lists.emails.filter(x => x !== e);
+          }
+          if (spec.addKey) {
+            const k = String(spec.addKey).trim();
+            if (!k.startsWith('rch_key_')) { sendJson(res, 400, { error: 'Not a REACH key.' }); return; }
+            const h = require('crypto').createHash('sha256').update(k).digest('hex');
+            if (!lists.keyHashes.includes(h)) lists.keyHashes.push(h);
+          }
+          if (spec.removeKeyHash) {
+            store.mcpAllowedKeyHashes = lists.keyHashes.filter(x => x !== String(spec.removeKeyHash));
+          }
+          persist();
+          reachIdentityCache.clear();
+          const after = gateLists();
+          sendJson(res, 200, { ok: true, allowedEmails: after.emails, allowedKeyHashes: after.keyHashes });
+        } catch (e) { sendJson(res, 500, { error: String(e && e.message ? e.message : e) }); }
       });
       return;
     }

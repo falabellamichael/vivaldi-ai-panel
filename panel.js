@@ -462,17 +462,26 @@ ${rows}
 [End browser state]`;
   } catch { state.browserSnapshot = ''; }
 }
+function panelDebugLog(msg) {
+  try {
+    const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
+    void fetch(base + '/api/debuglog', { method: 'POST', body: String(msg).slice(0, 1500) }).catch(() => {});
+  } catch { /* never break */ }
+}
 async function refreshMailSnapshot(prompt) {
   state.mailSnapshot = '';
   if (!/(e-?mails?|inbox|mails?|newsletter|unread)/i.test(prompt || '')) return;
   try {
     const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
+    panelDebugLog('mail-fetch-start: ' + base);
     toast('Checking your inbox…', 'info');
     const res = await fetch(base + '/api/mail/recent?n=8');
+    panelDebugLog('mail-fetch-status: ' + res.status);
     if (!res.ok) { toast('Mail fetch rejected by bridge: HTTP ' + res.status, 'error'); return; }
     const data = await res.json();
     const mails = Array.isArray(data?.mails) ? data.mails : [];
     if (!mails.length) { toast('Bridge answered but found no .eml files.', 'error'); return; }
+    panelDebugLog('mail-count: ' + mails.length + ' snaplen building');
     toast('Inbox attached: ' + mails.length + ' emails sent as context.', 'success');
     const rows = mails.map((m, i) => `--- Email ${i + 1} ---
 Date: ${m.date}
@@ -485,7 +494,7 @@ ${(m.body || '').slice(0, 700)}`).join('\n');
 [Vivaldi Mail — the user's real inbox, most recent first]
 ${rows}
 [End inbox]`;
-  } catch (e) { state.mailSnapshot = ''; toast('Mail fetch failed: ' + (e && e.message ? e.message : String(e)), 'error'); }
+  } catch (e) { state.mailSnapshot = ''; panelDebugLog('mail-error: ' + (e && e.message ? e.message : String(e))); toast('Mail fetch failed: ' + (e && e.message ? e.message : String(e)), 'error'); }
 }
 function contextBlock() {
   if (!state.pageContext) return '';
@@ -656,6 +665,7 @@ async function sendPrompt() {
   els.promptInput.value = '';
   resizePrompt();
   await Promise.all([refreshBrowserSnapshot(), refreshMailSnapshot(prompt)]);
+  panelDebugLog('inject-check: mailSnap=' + (state.mailSnapshot || '').length + ' browserSnap=' + (state.browserSnapshot || '').length);
   const now = new Date().toISOString();
   appendMessage({ role: 'user', content: prompt, time: now });
   const assistant = { role: 'assistant', content: '', time: new Date().toISOString(), streaming: true, model };

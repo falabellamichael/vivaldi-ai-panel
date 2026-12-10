@@ -1066,6 +1066,17 @@ async function route(req, res) {
       }, 25000);
       return;
     }
+    if (url.pathname === '/api/debuglog' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on('end', () => {
+        try {
+          require('fs').appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' ' + body + '\n');
+          sendJson(res, 200, { ok: true });
+        } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
     if (url.pathname === '/api/pair' && req.method === 'POST') {
       if (req.headers['x-vivaldi-ai-panel'] !== 'pair') {
         sendJson(res, 403, { error: 'Invalid pairing request.' });

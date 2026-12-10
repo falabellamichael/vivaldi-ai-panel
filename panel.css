@@ -1637,3 +1637,33 @@ body[data-theme="contrast"] {
   line-height: 1.5;
 }
 body[data-theme="contrast"] .repo-link { border-radius: 4px; }
+
+/* --- mail sending --- */
+.provider-gem.mail { background: linear-gradient(135deg, #ffd166, #ff8a5c); }
+.mail-row { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+.field-hint { color: var(--faint); font-size: 0.66rem; line-height: 1.5; margin: 4px 2px 8px; }
+.mail-draft-card {
+  margin: 8px 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--inset);
+  padding: 10px 12px;
+}
+.mail-draft-card .draft-title {
+  font-size: 0.68rem; font-weight: 850; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 6px;
+}
+.mail-draft-card .draft-line { font-size: 0.78rem; margin: 2px 0; color: var(--text); word-break: break-word; }
+.mail-draft-card .draft-line strong { color: var(--muted); font-weight: 700; margin-right: 4px; }
+.mail-draft-card .draft-body-preview {
+  margin-top: 6px; padding: 8px; border-radius: 6px; background: var(--panel);
+  font-size: 0.74rem; white-space: pre-wrap; max-height: 140px; overflow-y: auto; color: var(--text);
+}
+.mail-draft-actions { display: flex; gap: 8px; margin-top: 8px; }
+.mail-draft-actions button {
+  flex: 1; padding: 7px 0; border-radius: 6px; font-size: 0.74rem; font-weight: 800; cursor: pointer; border: 1px solid var(--line);
+}
+.draft-send-btn { background: var(--accent); color: #06101a; border-color: transparent !important; }
+.draft-send-btn:disabled { opacity: 0.5; cursor: wait; }
+.draft-discard-btn { background: transparent; color: var(--muted); }
+body[data-theme="contrast"] .draft-send-btn { color: #000; }

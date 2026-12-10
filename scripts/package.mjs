@@ -10,7 +10,7 @@ const zip = path.join(dist, 'vivaldi-ai-panel.zip');
 const files = [
   'manifest.json', 'background.js', 'panel.html', 'panel.css', 'panel.js', 'README.md', 'package.json', 'install.cmd',
   'assets/icon16.png', 'assets/icon32.png', 'assets/icon48.png', 'assets/icon128.png',
-  'bridge/server.js', 'bridge/mail.cjs', 'bridge/start-bridge.cmd',
+  'bridge/server.js', 'bridge/mail.cjs', 'bridge/mail-send.cjs', 'bridge/start-bridge.cmd',
 ];
 fs.rmSync(staging, { recursive: true, force: true });
 fs.mkdirSync(staging, { recursive: true });

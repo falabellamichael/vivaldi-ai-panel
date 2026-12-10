@@ -441,7 +441,7 @@ function systemPrompt(provider) {
 \`\`\`browser_action
 {"actions":[{"action":"open","url":"https://example.com"}]}
 \`\`\`
-Valid actions: open (new tab with url), navigate (current tab to url), switch (activate existing tab whose title or URL contains "match"). Only use http/https URLs. Emit the block only when the user actually wants navigation; never emit it speculatively.`;
+Valid actions: open (new tab with url), navigate (current tab to url), switch (activate existing tab whose title or URL contains "match"). Only use http/https URLs. Emit the block only when the user actually wants navigation; never emit it speculatively. You can also send email: when the user asks you to send, write, or reply to an email, emit a fenced block exactly like this:\n\`\`\`mail_action\n{"to":"someone@example.com","subject":"Subject line","body":"The full email body."}\n\`\`\`\nThe user personally reviews and approves every draft before anything is sent, so compose it fully and well. Never claim you cannot send email — you can always draft it for approval.`;
 }
 async function refreshBrowserSnapshot() {
   state.browserSnapshot = '';
@@ -494,6 +494,21 @@ ${(m.body || '').slice(0, 700)}`).join('\n');
 [Vivaldi Mail — the user's real inbox, most recent first]
 ${rows}
 [End inbox]`;
+    if (/find|search|look|older|about|from\b/i.test(prompt)) {
+      const terms = extractSearchTerms(prompt);
+      for (const term of terms.slice(0, 2)) {
+        try {
+          const sres = await fetch(base + '/api/mail/search?q=' + encodeURIComponent(term));
+          if (!sres.ok) continue;
+          const sdata = await sres.json();
+          const hits = (sdata.mails || []).slice(0, 4);
+          if (hits.length) {
+            const hrows = hits.map((m, i) => '--- Match ' + (i + 1) + ' ---\nDate: ' + m.date + '\nFrom: ' + m.from + '\nSubject: ' + m.subject + '\nBody excerpt:\n' + (m.body || '').slice(0, 500)).join('\n');
+            state.mailSnapshot += '\n\n[Inbox search results for "' + term + '"]\n' + hrows + '\n[End search results]';
+          }
+        } catch { /* search is best-effort */ }
+      }
+    }
   } catch (e) { state.mailSnapshot = ''; panelDebugLog('mail-error: ' + (e && e.message ? e.message : String(e))); toast('Mail fetch failed: ' + (e && e.message ? e.message : String(e)), 'error'); }
 }
 function contextBlock() {
@@ -713,9 +728,12 @@ async function sendPrompt() {
     else if (provider === 'cohere') accumulated = await streamCohere(messages, model, controller.signal, onDelta);
     else accumulated = await streamBridge(provider, messages, model, controller.signal, onDelta);
     assistant.content = accumulated || assistant.content || '*(No visible response returned.)*';
+    const mailDrafts = extractMailActions(assistant.content);
+    assistant.content = mailDrafts.clean;
     const acted = await executeBrowserActions(assistant.content);
     assistant.content = acted.clean || assistant.content;
     if (acted.notes.length) assistant.content += '\n\n*' + acted.notes.join(' ') + '*';
+    for (const draft of mailDrafts.drafts) renderMailDraftCard(draft);
     assistant.streaming = false;
     updateStreaming(assistant.content, true);
   } catch (error) {
@@ -1208,3 +1226,148 @@ async function browserChannelLoop() {
 
 void init();
 void browserChannelLoop();
+
+// ---- mail sending module (drafts require explicit user approval) ----
+function extractSearchTerms(prompt) {
+  const stop = new Set(['email', 'emails', 'mail', 'mails', 'inbox', 'read', 'find', 'search', 'look', 'about', 'from', 'older', 'please', 'show', 'what', 'that', 'this', 'with', 'have', 'there', 'their', 'they', 'them', 'briefly', 'latest', 'recent', 'most']);
+  return String(prompt || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length > 3 && !stop.has(w))
+    .slice(0, 3);
+}
+function extractMailActions(text) {
+  const drafts = [];
+  const clean = text.replace(/```mail_action\s*([\s\S]*?)```/g, (whole, body) => {
+    try {
+      const parsed = JSON.parse(body.trim());
+      if (parsed && parsed.to && /@/.test(parsed.to)) {
+        drafts.push({
+          to: String(parsed.to),
+          subject: String(parsed.subject || ''),
+          body: String(parsed.body || ''),
+          inReplyTo: parsed.inReplyTo ? String(parsed.inReplyTo) : undefined,
+          references: parsed.references ? String(parsed.references) : undefined,
+        });
+      }
+    } catch { /* malformed draft ignored */ }
+    return '';
+  });
+  return { clean: clean.replace(/\n{3,}/g, '\n\n').trim(), drafts };
+}
+function renderMailDraftCard(draft) {
+  const host = document.querySelector('#messages');
+  if (!host) return;
+  const card = document.createElement('div');
+  card.className = 'mail-draft-card';
+  const title = document.createElement('div');
+  title.className = 'draft-title';
+  title.textContent = 'Email draft — review before sending';
+  const toLine = document.createElement('div');
+  toLine.className = 'draft-line';
+  const toStrong = document.createElement('strong');
+  toStrong.textContent = 'To:';
+  toLine.appendChild(toStrong);
+  toLine.appendChild(document.createTextNode(' ' + draft.to));
+  const subLine = document.createElement('div');
+  subLine.className = 'draft-line';
+  const subStrong = document.createElement('strong');
+  subStrong.textContent = 'Subject:';
+  subLine.appendChild(subStrong);
+  subLine.appendChild(document.createTextNode(' ' + draft.subject));
+  const preview = document.createElement('div');
+  preview.className = 'draft-body-preview';
+  preview.textContent = draft.body;
+  const actions = document.createElement('div');
+  actions.className = 'mail-draft-actions';
+  const sendBtn = document.createElement('button');
+  sendBtn.className = 'draft-send-btn';
+  sendBtn.type = 'button';
+  sendBtn.textContent = 'Send email';
+  const discardBtn = document.createElement('button');
+  discardBtn.className = 'draft-discard-btn';
+  discardBtn.type = 'button';
+  discardBtn.textContent = 'Discard';
+  actions.appendChild(sendBtn);
+  actions.appendChild(discardBtn);
+  card.appendChild(title);
+  card.appendChild(toLine);
+  card.appendChild(subLine);
+  card.appendChild(preview);
+  card.appendChild(actions);
+  host.appendChild(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  discardBtn.addEventListener('click', () => { card.remove(); });
+  sendBtn.addEventListener('click', async () => {
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Sending…';
+    try {
+      const base = (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, '');
+      const res = await fetch(base + '/api/mail/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        title.textContent = 'Sent ✓';
+        sendBtn.remove();
+        discardBtn.textContent = 'Close';
+        toast('Email sent to ' + draft.to, 'success');
+      } else {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send email';
+        toast(data.error || 'Sending failed.', 'error');
+      }
+    } catch (e) {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send email';
+      toast('Sending failed: ' + (e && e.message ? e.message : String(e)), 'error');
+    }
+  });
+}
+// mail settings wiring
+(function wireMailSettings() {
+  const saveBtn = document.querySelector('#mailSaveButton');
+  if (!saveBtn) return;
+  function bridgeBase() { return (state.settings.bridgeUrl || 'http://127.0.0.1:47832').replace(/\/$/, ''); }
+  async function loadConfig() {
+    try {
+      const res = await fetch(bridgeBase() + '/api/mail/config');
+      const data = await res.json();
+      const cfg = data.config || {};
+      const host = document.querySelector('#mailHostInput');
+      const port = document.querySelector('#mailPortInput');
+      const user = document.querySelector('#mailUserInput');
+      const status = document.querySelector('#mailConfigStatus');
+      if (host && !host.value) host.value = cfg.host || '';
+      if (port && !port.value) port.value = cfg.port || '';
+      if (user && !user.value) user.value = cfg.user || '';
+      if (status) status.textContent = cfg.hasPassword ? 'Configured — a password is saved in the bridge.' : 'Not configured yet.';
+    } catch { /* bridge offline */ }
+  }
+  const settingsBtn = document.querySelector('#settingsButton');
+  if (settingsBtn) settingsBtn.addEventListener('click', () => setTimeout(loadConfig, 50));
+  saveBtn.addEventListener('click', async () => {
+    const payload = {
+      host: (document.querySelector('#mailHostInput') || {}).value || '',
+      port: (document.querySelector('#mailPortInput') || {}).value || '465',
+      user: (document.querySelector('#mailUserInput') || {}).value || '',
+      pass: (document.querySelector('#mailPassInput') || {}).value || '',
+    };
+    try {
+      const res = await fetch(bridgeBase() + '/api/mail/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        toast('Email settings saved in the bridge.', 'success');
+        const status = document.querySelector('#mailConfigStatus');
+        if (status) status.textContent = 'Configured — a password is saved in the bridge.';
+      } else toast(data.error || 'Could not save email settings.', 'error');
+    } catch (e) { toast('Bridge unreachable.', 'error'); }
+  });
+})();

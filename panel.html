@@ -163,6 +163,27 @@
           </details>
         </section>
 
+        <section class="settings-section mail-section">
+          <div class="section-title"><span class="provider-gem mail"></span><h3>Email sending</h3></div>
+          <p class="field-hint">For Gmail use an <strong>app password</strong> (myaccount.google.com/apppasswords), not your normal password.</p>
+          <label class="field-label" for="mailHostInput">SMTP host</label>
+          <input id="mailHostInput" type="text" placeholder="smtp.gmail.com" autocomplete="off">
+          <div class="mail-row">
+            <div>
+              <label class="field-label" for="mailPortInput">Port</label>
+              <input id="mailPortInput" type="text" placeholder="465" autocomplete="off">
+            </div>
+            <div>
+              <label class="field-label" for="mailUserInput">Username</label>
+              <input id="mailUserInput" type="text" placeholder="you@gmail.com" autocomplete="off">
+            </div>
+          </div>
+          <label class="field-label" for="mailPassInput">App password</label>
+          <input id="mailPassInput" type="password" placeholder="••••••••••••" autocomplete="new-password">
+          <button id="mailSaveButton" class="ghost-button" type="button">Save email settings</button>
+          <p id="mailConfigStatus" class="field-hint"></p>
+        </section>
+
         <section class="settings-section appearance-section">
           <div class="section-title"><span class="provider-gem appearance"></span><h3>Appearance</h3></div>
           <label class="field-label" for="themeSelect">Theme</label>

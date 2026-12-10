@@ -1077,6 +1077,45 @@ async function route(req, res) {
       });
       return;
     }
+    if (url.pathname === '/api/mail/config' && req.method === 'GET') {
+      const mc = store.mailConfig || {};
+      sendJson(res, 200, { ok: true, config: { host: mc.host || '', port: mc.port || 465, user: mc.user || '', from: mc.from || '', hasPassword: !!mc.pass } });
+      return;
+    }
+    if (url.pathname === '/api/mail/config' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 8192) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const incoming = JSON.parse(body || '{}');
+          const mc = store.mailConfig || {};
+          if (typeof incoming.host === 'string') mc.host = incoming.host.trim();
+          if (incoming.port) mc.port = Number(incoming.port) || 465;
+          if (typeof incoming.user === 'string') mc.user = incoming.user.trim();
+          if (typeof incoming.from === 'string') mc.from = incoming.from.trim();
+          if (typeof incoming.pass === 'string' && incoming.pass) mc.pass = incoming.pass.trim();
+          store.mailConfig = mc;
+          persist();
+          sendJson(res, 200, { ok: true, hasPassword: !!mc.pass });
+        } catch (e) { sendJson(res, 500, { error: String(e) }); }
+      });
+      return;
+    }
+    if (url.pathname === '/api/mail/send' && req.method === 'POST') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 512 * 1024) req.destroy(); });
+      req.on('end', async () => {
+        try {
+          const message = JSON.parse(body || '{}');
+          if (!message.to || !/^\S+@\S+\.\S+$/.test(String(message.to))) { sendJson(res, 400, { error: 'A valid recipient is required.' }); return; }
+          if (!store.mailConfig || !store.mailConfig.pass) { sendJson(res, 400, { error: 'Email is not configured yet — open the panel settings and add your SMTP details.' }); return; }
+          const sender = require('./mail-send.cjs');
+          const result = await sender.sendMail(store.mailConfig, message);
+          sendJson(res, 200, { ok: true, messageId: result.messageId });
+        } catch (e) { sendJson(res, 500, { error: String(e && e.message ? e.message : e) }); }
+      });
+      return;
+    }
     if (url.pathname === '/api/pair' && req.method === 'POST') {
       if (req.headers['x-vivaldi-ai-panel'] !== 'pair') {
         sendJson(res, 403, { error: 'Invalid pairing request.' });

@@ -37,6 +37,8 @@ const DEVIN_AUTHORIZE = 'https://app.devin.ai/auth/cli/continue';
 const DEVIN_TOKEN = 'https://api.devin.ai/auth/cli/token';
 const DEVIN_API_BASE = 'https://api.devin.ai/v3';
 const REACH_ORIGIN = 'https://192-102-139-28.sslip.io';
+const MCP_OWNER_EMAIL = 'falabellamichael@gmail.com';
+const reachIdentityCache = new Map();
 const CODEX_CALLBACK_PORT = 1455;
 const flows = { codex: null, devin: null };
 const executableCache = new Map();
@@ -736,6 +738,30 @@ async function modelCatalog(provider) {
 // probe can reproduce upstream failures without asking the user for credentials.
 // Never written to disk and never logged.
 let lastReachToken = '';
+async function validateReachIdentity(token) {
+  const cached = reachIdentityCache.get(token);
+  if (cached && cached.until > Date.now()) return cached.ok;
+  let ok = false;
+  try {
+    const res = await fetch(REACH_ORIGIN + '/v1/account', {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+      redirect: 'manual', signal: AbortSignal.timeout(12000),
+    });
+    const parsed = await res.json().catch(() => null);
+    if (parsed) {
+      try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [reach-gate] keys=' + Object.keys(parsed).join(',') + '\n'); } catch (e) {}
+      const email = String((parsed.email || (parsed.user && parsed.user.email) || (parsed.account && parsed.account.email) || '')).toLowerCase();
+      ok = res.status === 200 && email === MCP_OWNER_EMAIL;
+    }
+  } catch (e) {}
+  reachIdentityCache.set(token, { ok, until: Date.now() + 10 * 60 * 1000 });
+  return ok;
+}
+async function mcpAuthOk(candidate) {
+  if (!candidate) return false;
+  if (store.bridgeToken && candidate === store.bridgeToken) return true;
+  return validateReachIdentity(candidate);
+}
 function reachProxyToken(req, required = true) {
   const token = String(req.headers['x-reach-token'] || '').trim();
   if (required && !token) throw new Error('Missing REACH session token.');
@@ -991,7 +1017,8 @@ async function route(req, res) {
     try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [remote-req] ' + remote + ' ' + req.method + ' ' + String(req.url || '').replace(/token=[^&]*/i, 'token=REDACTED') + '\n'); } catch (e) {}
     const auth = req.headers.authorization || '';
     const remoteTok = new URL(req.url || '/', 'http://x').searchParams.get('token');
-    if (!store.bridgeToken || (auth !== 'Bearer ' + store.bridgeToken && remoteTok !== store.bridgeToken)) {
+    const candidate = auth.startsWith('Bearer ') ? auth.slice(7).trim() : remoteTok;
+    if (!(await mcpAuthOk(candidate))) {
       sendJson(res, 401, { error: 'Remote access requires Authorization: Bearer <bridgeToken>.' });
       return;
     }
@@ -1165,7 +1192,8 @@ async function route(req, res) {
     if (url.pathname === '/api/mcp' && req.method === 'POST') {
       const auth = req.headers.authorization || '';
       const qtok = url.searchParams.get('token');
-      if (!store.bridgeToken || (auth !== 'Bearer ' + store.bridgeToken && qtok !== store.bridgeToken)) {
+      const candidate = auth.startsWith('Bearer ') ? auth.slice(7).trim() : qtok;
+      if (!(await mcpAuthOk(candidate))) {
         sendJson(res, 401, { error: 'MCP requires Authorization: Bearer <bridgeToken>.' });
         return;
       }
@@ -1174,6 +1202,7 @@ async function route(req, res) {
       req.on('end', async () => {
         try {
           const rpc = JSON.parse(body || '{}');
+          try { fs.appendFileSync('D:/Vivaldi-AI-Chat/bridge-debug.log', new Date().toISOString() + ' [mcp] ' + remote + ' ' + (rpc.method || '?') + (rpc.params && rpc.params.name ? ' ' + rpc.params.name : '') + '\n'); } catch (e) {}
           const mcp = require('./mcp.cjs');
           const ctx = { queueCommand: mcpQueueCommand, mailer: require('./mail.cjs'), sender: require('./mail-send.cjs'), edge: require('./edge.cjs'), store };
           const reply = await mcp.handleRpc(rpc, ctx);

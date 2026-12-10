@@ -13,6 +13,19 @@ if errorlevel 1 (
 echo Starting the local bridge...
 start "Vivaldi AI Panel Bridge" /min cmd /c "node bridge\server.js"
 
+echo Allowing the bridge through Windows Firewall for mobile MCP access...
+netsh advfirewall firewall show rule name="Vivaldi AI Panel Bridge" >nul 2>nul
+if errorlevel 1 (
+  netsh advfirewall firewall add rule name="Vivaldi AI Panel Bridge" dir=in action=allow protocol=TCP localport=47832 >nul 2>nul
+  if errorlevel 1 (
+    echo   Skipped - run this file as Administrator once to open port 47832 for phone access.
+  ) else (
+    echo   Port 47832 opened for LAN devices.
+  )
+) else (
+  echo   Firewall rule already present.
+)
+
 echo Copying the stable Web Panel URL to your clipboard...
 echo chrome-extension://cimoohehieeoabocnihoplboagcejpnj/panel.html|clip
 

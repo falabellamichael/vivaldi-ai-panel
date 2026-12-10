@@ -1101,6 +1101,16 @@ async function route(req, res) {
       });
       return;
     }
+    if (url.pathname === '/api/mail/verify' && req.method === 'GET') {
+      (async () => {
+        try {
+          if (!store.mailConfig || !store.mailConfig.pass) { sendJson(res, 200, { ok: false, error: 'Not configured yet.' }); return; }
+          const sender = require('./mail-send.cjs');
+          sendJson(res, 200, await sender.verifyMail(store.mailConfig));
+        } catch (e) { sendJson(res, 200, { ok: false, error: String(e && e.message ? e.message : e) }); }
+      })();
+      return;
+    }
     if (url.pathname === '/api/mail/send' && req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 512 * 1024) req.destroy(); });
